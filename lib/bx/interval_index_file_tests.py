@@ -1,4 +1,5 @@
 import random
+from struct import calcsize, pack
 from tempfile import mktemp
 
 from bx import interval_index_file
@@ -58,3 +59,15 @@ def test_interval_index_file():
 def test_zero():
     ix = Indexes()
     ix.add("t.idx", 0, 0, 1, 123)
+
+
+def test_version_3_offsets(tmp_path):
+    index = interval_index_file.Index(max=100)
+    index.add(10, 20, 2**35)
+    path = tmp_path / "version-3.index"
+    header = ">4I1sQI"
+    with path.open("wb") as output:
+        output.write(pack(header, interval_index_file.MAGIC, 3, 1, 1, b"x", calcsize(header), index.value_size))
+        index.write(output, version=3)
+    assert path.stat().st_size == calcsize(header) + index.bytes_required(version=3)
+    assert Indexes(path).find("x", 15, 17) == [(10, 20, 2**35)]

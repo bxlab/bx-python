@@ -29,7 +29,7 @@ File header
 
 ============ ===========   =================================================
 offset 0x00: 2C FF 80 0A   magic number
-offset 0x04: 00 00 00 02   version
+offset 0x04: 00 00 00 02   version (0 through 3 are supported)
 offset 0x08: 00 00 00 2A   (N) number of index sets
 offset 0x0C:  ...          index table
 ============ ===========   =================================================
