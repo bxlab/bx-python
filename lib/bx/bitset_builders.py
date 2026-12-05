@@ -147,7 +147,8 @@ def binned_bitsets_from_list(list=None, lens=None):
     """Read intervals into a dictionary of bitsets.
 
     If provided, ``lens`` maps chromosome names to bitset sizes. Chromosomes
-    without an explicit size use ``MAX``.
+    without an explicit size use ``MAX``. Supply ``lens`` for chromosomes with
+    intervals past that default.
     """
     if list is None:
         list = []

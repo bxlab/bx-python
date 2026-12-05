@@ -5,6 +5,7 @@ Tests for `bx.bitset`.
 import unittest
 
 import bx.bitset
+from bx.bitset_builders import binned_bitsets_from_list
 
 
 class AbstractTests:
@@ -117,3 +118,24 @@ class BinnedBitSetTests(AbstractTests, unittest.TestCase):
     def new_bits(self, size):
         granularity = size % 11
         return bx.bitset.BinnedBitSet(size, granularity)
+
+
+class BinnedBitSetBuilderTests(unittest.TestCase):
+    def test_explicit_chromosome_size(self):
+        size = bx.bitset.MAX + 40
+        intervals = [("long", size - 10, size), ("short", 2, 4), ("long", size - 20, size - 19)]
+
+        bitsets = binned_bitsets_from_list(intervals, lens={"long": size})
+        self.assertEqual(bitsets["long"].size, size)
+        self.assertTrue(bitsets["long"][size - 1])
+        self.assertTrue(bitsets["long"][size - 20])
+        self.assertFalse(bitsets["long"][size - 19])
+        self.assertEqual(bitsets["short"].size, bx.bitset.MAX)
+        self.assertTrue(bitsets["short"][3])
+
+    def test_explicit_chromosome_size_limits_interval_end(self):
+        with self.assertRaises(IndexError):
+            binned_bitsets_from_list([("chr", 2, 4)], lens={"chr": 3})
+
+    def test_empty_intervals(self):
+        self.assertEqual(binned_bitsets_from_list(), {})
