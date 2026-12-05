@@ -143,10 +143,16 @@ def binned_bitsets_proximity(f, chrom_col=0, start_col=1, end_col=2, strand_col=
     return bitsets
 
 
-def binned_bitsets_from_list(list=None):
-    """Read a list into a dictionary of bitsets"""
+def binned_bitsets_from_list(list=None, lens=None):
+    """Read intervals into a dictionary of bitsets.
+
+    If provided, ``lens`` maps chromosome names to bitset sizes. Chromosomes
+    without an explicit size use ``MAX``.
+    """
     if list is None:
         list = []
+    if lens is None:
+        lens = {}
     last_chrom = None
     last_bitset = None
     bitsets = {}
@@ -154,7 +160,7 @@ def binned_bitsets_from_list(list=None):
         chrom = l[0]
         if chrom != last_chrom:
             if chrom not in bitsets:
-                bitsets[chrom] = BinnedBitSet(MAX)
+                bitsets[chrom] = BinnedBitSet(lens.get(chrom, MAX))
             last_chrom = chrom
             last_bitset = bitsets[chrom]
         start, end = int(l[1]), int(l[2])
