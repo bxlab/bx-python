@@ -5,12 +5,17 @@ Classes for index files that map genomic intervals to values.
 
 An interval index file maps genomic intervals to values.
 
-This implementation writes version 1 file format, and reads versions 0 and 1.
+This implementation reads versions 0 through 3 and writes version 2 when
+32-bit file offsets are sufficient, or version 3 otherwise.
 
 Index File Format
 -----------------
 
 All fields are in big-endian format (most significant byte first).
+
+The layouts below use 32-bit file offsets. In version 3, the offsets to
+index data in the index table and to bins in the index data are instead
+unsigned 64-bit integers. Other field widths are unchanged.
 
 All intervals are origin-zero, inclusive start, exclusive end.
 
@@ -24,7 +29,7 @@ File header
 
 ============ ===========   =================================================
 offset 0x00: 2C FF 80 0A   magic number
-offset 0x04: 00 00 00 01   version (00 00 00 00 is also supported)
+offset 0x04: 00 00 00 02   version (0 through 3 are supported)
 offset 0x08: 00 00 00 2A   (N) number of index sets
 offset 0x0C:  ...          index table
 ============ ===========   =================================================
@@ -109,7 +114,12 @@ except ImportError:
 __all__ = ["Index", "Indexes"]
 
 MAGIC = 0x2CFF800A
-VERSION = 2
+VERSION = 3
+_VERSION_32_BIT_OFFSETS = 2
+
+
+def _offset_format(version):
+    return "I" if version <= _VERSION_32_BIT_OFFSETS else "Q"
 
 # These three constants determine the structure of the default binning strategy
 BIN_LEVELS = 6  # Number of levels of bins to build
@@ -322,10 +332,11 @@ class Indexes:
                     f"File claims version {version}, I don't known anything about versions beyond {VERSION}. Attempting to continue"
                 )
             self.version = version
+            offset_format = ">" + _offset_format(version)
             for _ in range(length):
                 key_len = read_packed(f, ">I")
                 key = f.read(key_len).decode()
-                offset = read_packed(f, ">I")
+                offset = read_packed(f, offset_format)
                 if version == 0:
                     value_size = 4
                 else:
@@ -336,29 +347,31 @@ class Indexes:
 
     def write(self, f):
         keys = sorted(self.indexes.keys())
-        # First determine the size of the header
-        base = calcsize(">3I")
-        for key in keys:
-            key = str(key)
-            base += calcsize(">I")
-            base += len(key)
-            base += calcsize(">2I")
+        encoded_keys = [str(key).encode() for key in keys]
+        version = _VERSION_32_BIT_OFFSETS
+        offset_format = ">" + _offset_format(version)
+        base = calcsize(">3I") + sum(len(key) + calcsize(">3I") for key in encoded_keys)
+        sizes = [self.indexes[key].bytes_required(version) for key in keys]
+        if base + sum(sizes) > 0xFFFFFFFF:
+            version = VERSION
+            offset_format = ">" + _offset_format(version)
+            base += len(keys) * (calcsize(offset_format) - calcsize(">I"))
+            sizes = [self.indexes[key].bytes_required(version) for key in keys]
         # Now actually write the header
-        write_packed(f, ">3I", MAGIC, VERSION, len(self.indexes))
+        write_packed(f, ">3I", MAGIC, version, len(self.indexes))
         # And write the index table
-        for key in keys:
-            key = str(key)
+        for key, encoded_key, size in zip(keys, encoded_keys, sizes):
             # Write the string prefixed by its length (pascal!)
-            write_packed(f, ">I", len(key))
-            f.write(key.encode())
+            write_packed(f, ">I", len(encoded_key))
+            f.write(encoded_key)
             # Write offset
-            write_packed(f, ">I", base)
-            base += self.indexes[key].bytes_required()
+            write_packed(f, offset_format, base)
+            base += size
             # Write value size
             write_packed(f, ">I", self.indexes[key].value_size)
         # And finally write each index in order
         for key in keys:
-            self.indexes[key].write(f)
+            self.indexes[key].write(f, version)
 
 
 class Index:
@@ -409,8 +422,9 @@ class Index:
         # Read bin indexes
         self.bin_offsets = []
         self.bin_sizes = []
+        bin_format = ">" + _offset_format(version) + "I"
         for _ in range(self.bin_count):
-            o, s = read_packed(f, ">2I")
+            o, s = read_packed(f, bin_format)
             self.bin_offsets.append(o)
             self.bin_sizes.append(s)
         # Initialize bins to None, indicating that they need to be loaded
@@ -461,15 +475,16 @@ class Index:
         self.bins[index] = bin
         f.close()
 
-    def write(self, f):
+    def write(self, f, version=_VERSION_32_BIT_OFFSETS):
         value_size = self.value_size
         item_size = value_size + calcsize(">2I")
         # Write min/max
         write_packed(f, ">2I", self.min, self.max)
         # Write table of bin sizes and offsets
-        base = f.tell() + self.bin_count * calcsize(">2I")
+        bin_format = ">" + _offset_format(version) + "I"
+        base = f.tell() + self.bin_count * calcsize(bin_format)
         for bin in self.bins:
-            write_packed(f, ">2I", base, len(bin))
+            write_packed(f, bin_format, base, len(bin))
             base += len(bin) * item_size
         # Write contents of each bin
         for bin in self.bins:
@@ -477,10 +492,10 @@ class Index:
                 write_packed(f, ">2I", start, end)
                 write_packed_uints(f, val, value_size)
 
-    def bytes_required(self):
+    def bytes_required(self, version=_VERSION_32_BIT_OFFSETS):
         item_size = self.value_size + calcsize(">2I")
         rval = calcsize(">2I")
-        rval += self.bin_count * calcsize(">2I")
+        rval += self.bin_count * calcsize(">" + _offset_format(version) + "I")
         for bin in self.bins:
             rval += len(bin) * item_size
         return rval
