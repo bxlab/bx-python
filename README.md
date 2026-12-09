@@ -33,3 +33,20 @@ It is available in [Debian](https://tracker.debian.org/pkg/python-bx) and [Ubunt
 Or can be built from a checkout of the repository:
 
 ```pip install .```
+
+## Testing an installed wheel
+
+Install the wheel and `pytest` in your test environment. Run the following from
+the source checkout that matches the wheel so tests can find `test_data/`.
+Target the installed `bx` package explicitly so pytest can load the compiled
+extensions from the wheel.
+
+```sh
+bx_package_dir=$(python -c 'from pathlib import Path; import bx; print(Path(bx.__file__).parent)')
+python -m pytest -c pytest.ini --import-mode=importlib \
+    -o addopts=--doctest-modules "$bx_package_dir"
+```
+
+This command runs the packaged Python tests and doctests. The source-tree test
+suite also runs Cython doctests and script tests via `tox -e test`. Install
+`python-lzo` and liblzo to exercise the LZO tests.
