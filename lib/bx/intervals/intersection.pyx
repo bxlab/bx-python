@@ -191,8 +191,9 @@ cdef class IntervalNode:
         # This interval
         if ( self.end > start ) and ( self.start < end ):
             results.append( self.interval )
-        # Right subtree
-        if self.cright is not EmptyNode and self.start < end:
+        # Right subtree: its starts are >= self.start, and it can be skipped
+        # when no interval in it ends after the query start (as on the left)
+        if self.cright is not EmptyNode and self.start < end and self.cright.maxend > start:
             self.cright._intersect( start, end, results )
     
 

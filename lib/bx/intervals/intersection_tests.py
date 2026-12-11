@@ -245,6 +245,21 @@ class SubtreeBoundsTestCase(unittest.TestCase):
         subtree_bounds(self.root)
         self.assertEqual(wrong[:3], [], f"{len(wrong)} nodes have wrong bounds")
 
+    def test_find_matches_brute_force(self):
+        rng = random.Random(7)
+        queries = []
+        for _ in range(500):
+            start = rng.randint(0, 1000000)
+            queries.append((start, start + rng.randint(1, 5000)))
+        # queries that just touch an interval: half-open, so these must not match it
+        for start, end in self.intervals[:50]:
+            queries.append((end, end + 10))
+            queries.append((start - 10, start))
+        for start, end in queries:
+            found = sorted((iv.start, iv.end) for iv in self.root.find(start, end))
+            expected = sorted((s, e) for s, e in self.intervals if s < end and e > start)
+            self.assertEqual(found, expected)
+
 
 if __name__ == "__main__":
     unittest.main()
