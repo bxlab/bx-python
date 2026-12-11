@@ -87,9 +87,10 @@ cdef class IntervalNode:
     def __cinit__(IntervalNode self, int start, int end, object interval):
         # Python lacks the binomial distribution, so we convert a
         # uniform into a binomial because it naturally scales with
-        # tree size.  Also, python's uniform is perfect since the
-        # upper limit is not inclusive, which gives us undefined here.
-        self.priority = ceil(nlog * log(-1.0/(1.0 * rand()/RAND_MAX - 1)))
+        # tree size.  C's rand() can return RAND_MAX itself, so divide by
+        # RAND_MAX + 1 to get a uniform u in [0, 1); dividing by RAND_MAX
+        # gives u == 1 and a division by zero in (u - 1) below.
+        self.priority = ceil(nlog * log(-1.0/(1.0 * rand()/(RAND_MAX + 1.0) - 1)))
         self.start    = start
         self.end      = end
         self.interval = interval
