@@ -68,7 +68,7 @@ cdef class IntervalNode:
     cdef float priority
     cdef public object interval
     cdef public int start, end
-    cdef int minend, maxend, minstart
+    cdef readonly int minend, maxend, minstart
     cdef IntervalNode cleft, cright, croot
 
     property left_node:
@@ -165,6 +165,12 @@ cdef class IntervalNode:
             self.maxend = imax2(self.end, self.cleft.maxend)
             self.minend = imin2(self.end, self.cleft.minend)
             self.minstart = imin2(self.start, self.cleft.minstart)
+        else:
+            # A rotation can leave this node without children; reset the
+            # bounds so they no longer describe the subtree it used to root.
+            self.maxend = self.end
+            self.minend = self.end
+            self.minstart = self.start
         
 
     def intersect( self, int start, int end, sort=True ):
