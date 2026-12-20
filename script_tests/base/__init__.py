@@ -85,14 +85,8 @@ class BaseScriptTest:
                     output_files[os.path.join(root, file)] = TestFile(filename=os.path.join(root, file))
                     output_fnames[os.path.join(root, file)] = os.path.join(temp_out_dir, file)
         real_command = string.Template(command_line).substitute(all_fnames)
-        # Augment PYTHONPATH, bit of a HACK here! need to suck this data from setuptools or something?
-        env = dict(os.environ)
-        if "PYTHONPATH" in env:
-            env["PYTHONPATH"] = "./lib:" + env["PYTHONPATH"]
-        else:
-            env["PYTHONPATH"] = "./lib"
         # Run the command
-        subprocess.check_call(real_command, stdin=stdin, stdout=stdout, stderr=stderr, shell=True, env=env)
+        subprocess.check_call(real_command, stdin=stdin, stdout=stdout, stderr=stderr, shell=True)
         # Check the outputs
         for key, value in output_files.items():
             value.check(output_fnames[key])
