@@ -1,4 +1,5 @@
 import os
+import random
 import sys
 import unittest
 
@@ -199,6 +200,65 @@ class IntervalTreeTest(unittest.TestCase):
             return self.assertTrue(ival.interval)
 
         self.iv.traverse(fn)
+
+
+class SubtreeBoundsTestCase(unittest.TestCase):
+    """Every node's maxend/minend/minstart must describe exactly its own subtree."""
+
+    @classmethod
+    def setUpClass(cls):
+        rng = random.Random(42)
+        cls.intervals = []
+        for _ in range(5000):
+            start = rng.randint(0, 1000000)
+            # mostly short intervals, a few long ones and a few empty ones, like genomic features
+            kind = rng.random()
+            if kind < 0.01:
+                length = rng.randint(10000, 200000)
+            elif kind < 0.02:
+                length = 0
+            else:
+                length = rng.randint(1, 500)
+            cls.intervals.append((start, start + length))
+        root = IntervalNode(*cls.intervals[0], Interval(*cls.intervals[0]))
+        for start, end in cls.intervals[1:]:
+            root = root.insert(start, end, Interval(start, end))
+        cls.root = root
+
+    def test_bounds_match_subtree(self):
+        # Rotations used to leave a node without children but with the bounds of the
+        # subtree it rooted before (always too wide, so results stayed correct).
+        wrong = []
+
+        def subtree_bounds(node):
+            maxend, minend, minstart = node.end, node.end, node.start
+            for child in (node.left_node, node.right_node):
+                if child is not None:
+                    child_maxend, child_minend, child_minstart = subtree_bounds(child)
+                    maxend = max(maxend, child_maxend)
+                    minend = min(minend, child_minend)
+                    minstart = min(minstart, child_minstart)
+            if (node.maxend, node.minend, node.minstart) != (maxend, minend, minstart):
+                wrong.append((node, (node.maxend, node.minend, node.minstart), (maxend, minend, minstart)))
+            return maxend, minend, minstart
+
+        subtree_bounds(self.root)
+        self.assertEqual(wrong[:3], [], f"{len(wrong)} nodes have wrong bounds")
+
+    def test_find_matches_brute_force(self):
+        rng = random.Random(7)
+        queries = []
+        for _ in range(500):
+            start = rng.randint(0, 1000000)
+            queries.append((start, start + rng.randint(1, 5000)))
+        # queries that just touch an interval: half-open, so these must not match it
+        for start, end in self.intervals[:50]:
+            queries.append((end, end + 10))
+            queries.append((start - 10, start))
+        for start, end in queries:
+            found = sorted((iv.start, iv.end) for iv in self.root.find(start, end))
+            expected = sorted((s, e) for s, e in self.intervals if s < end and e > start)
+            self.assertEqual(found, expected)
 
 
 if __name__ == "__main__":
