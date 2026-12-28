@@ -313,7 +313,7 @@ class Indexes:
         if filename is not None:
             self.open(filename)
 
-    def add(self, name, start, end, val, max=DEFAULT_MAX):
+    def add(self, name: str, start: int, end: int, val: int, max: int = DEFAULT_MAX) -> None:
         """
         Add the interval from `start` (inclusive) to `end` (exclusive), with the
         associated non-negative value `val`, to the index called `name`.
@@ -325,7 +325,7 @@ class Indexes:
             self.indexes[name] = Index(max=max)
         self.indexes[name].add(start, end, val)
 
-    def get(self, name):
+    def get(self, name: str) -> "Index":
         if self.indexes[name] is None:
             offset, value_size = self.offsets[name]
             self.indexes[name] = Index(
@@ -333,7 +333,7 @@ class Indexes:
             )
         return self.indexes[name]
 
-    def find(self, name, start, end):
+    def find(self, name: str, start: int, end: int) -> list[tuple[int, int, int]]:
         """
         Return a sorted list of the `(start, end, value)` intervals in the index
         called `name` that overlap the range from `start` (inclusive) to `end`
@@ -371,7 +371,7 @@ class Indexes:
 
     def write(self, f: BinaryIO) -> None:
         keys = sorted(self.indexes.keys())
-        encoded_keys = [str(key).encode() for key in keys]
+        encoded_keys = [key.encode() for key in keys]
         encoded_keys_size = sum(map(len, encoded_keys))
         # Prefer version 2 (32-bit file offsets), which is more compact and can also
         # be read by older bx-python releases
