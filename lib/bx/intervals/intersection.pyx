@@ -68,7 +68,7 @@ cdef class IntervalNode:
     cdef float priority
     cdef public object interval
     cdef public int start, end
-    cdef int minend, maxend, minstart
+    cdef readonly int minend, maxend, minstart
     cdef IntervalNode cleft, cright, croot
 
     property left_node:
@@ -87,9 +87,10 @@ cdef class IntervalNode:
     def __cinit__(IntervalNode self, int start, int end, object interval):
         # Python lacks the binomial distribution, so we convert a
         # uniform into a binomial because it naturally scales with
-        # tree size.  Also, python's uniform is perfect since the
-        # upper limit is not inclusive, which gives us undefined here.
-        self.priority = ceil(nlog * log(-1.0/(1.0 * rand()/RAND_MAX - 1)))
+        # tree size.  C's rand() can return RAND_MAX itself, so divide by
+        # RAND_MAX + 1 to get a uniform u in [0, 1); dividing by RAND_MAX
+        # gives u == 1 and a division by zero in (u - 1) below.
+        self.priority = ceil(nlog * log(-1.0/(1.0 * rand()/(RAND_MAX + 1.0) - 1)))
         self.start    = start
         self.end      = end
         self.interval = interval
@@ -164,6 +165,12 @@ cdef class IntervalNode:
             self.maxend = imax2(self.end, self.cleft.maxend)
             self.minend = imin2(self.end, self.cleft.minend)
             self.minstart = imin2(self.start, self.cleft.minstart)
+        else:
+            # A rotation can leave this node without children; reset the
+            # bounds so they no longer describe the subtree it used to root.
+            self.maxend = self.end
+            self.minend = self.end
+            self.minstart = self.start
         
 
     def intersect( self, int start, int end, sort=True ):
@@ -184,8 +191,9 @@ cdef class IntervalNode:
         # This interval
         if ( self.end > start ) and ( self.start < end ):
             results.append( self.interval )
-        # Right subtree
-        if self.cright is not EmptyNode and self.start < end:
+        # Right subtree: its starts are >= self.start, and it can be skipped
+        # when no interval in it ends after the query start (as on the left)
+        if self.cright is not EmptyNode and self.start < end and self.cright.maxend > start:
             self.cright._intersect( start, end, results )
     
 
