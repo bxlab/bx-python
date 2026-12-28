@@ -116,6 +116,8 @@ __all__ = ["Index", "Indexes"]
 MAGIC = 0x2CFF800A
 VERSION = 3
 _VERSION_32_BIT_OFFSETS = 2
+# Largest index file size that can be addressed with 32-bit file offsets
+_MAX_32_BIT_OFFSET_FILE_SIZE = 0xFFFFFFFF
 
 
 def _offset_format(version):
@@ -353,7 +355,7 @@ class Indexes:
         offset_format = ">" + _offset_format(version)
         base = calcsize(">3I") + sum(len(key) + calcsize(">3I") for key in encoded_keys)
         sizes = [self.indexes[key].bytes_required(version) for key in keys]
-        if base + sum(sizes) > 0xFFFFFFFF:
+        if base + sum(sizes) > _MAX_32_BIT_OFFSET_FILE_SIZE:
             version = VERSION
             offset_format = ">" + _offset_format(version)
             base += len(keys) * (calcsize(offset_format) - calcsize(">I"))
