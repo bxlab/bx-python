@@ -97,6 +97,10 @@ from struct import (
     pack,
     unpack,
 )
+from typing import (
+    BinaryIO,
+    Literal,
+)
 from warnings import warn
 
 from bx.misc import filecache
@@ -120,7 +124,12 @@ _VERSION_32_BIT_OFFSETS = 2
 _MAX_32_BIT_OFFSET_FILE_SIZE = 0xFFFFFFFF
 
 
-def _offset_format(version):
+def _offset_format(version: int) -> Literal["I", "Q"]:
+    """
+    Return the `struct` format character (without byte order) of the file
+    offsets in the given file format version: "I" (unsigned 32-bit) up to
+    version 2, "Q" (unsigned 64-bit) from version 3.
+    """
     return "I" if version <= _VERSION_32_BIT_OFFSETS else "Q"
 
 
@@ -305,6 +314,13 @@ class Indexes:
             self.open(filename)
 
     def add(self, name, start, end, val, max=DEFAULT_MAX):
+        """
+        Add the interval from `start` (inclusive) to `end` (exclusive), with the
+        associated non-negative value `val`, to the index called `name`.
+
+        If there is no index with that name, create it for intervals ending at
+        `max` or before. `max` is ignored if the index already exists.
+        """
         if name not in self.indexes:
             self.indexes[name] = Index(max=max)
         self.indexes[name].add(start, end, val)
@@ -318,16 +334,21 @@ class Indexes:
         return self.indexes[name]
 
     def find(self, name, start, end):
+        """
+        Return a sorted list of the `(start, end, value)` intervals in the index
+        called `name` that overlap the range from `start` (inclusive) to `end`
+        (exclusive). The list is empty if there is no index with that name.
+        """
         if name in self.indexes:
             return self.get(name).find(start, end)
         else:
             return []
 
-    def open(self, filename):
+    def open(self, filename: str | os.PathLike[str]) -> None:
         self.filename = filename
         self.offsets = {}  # (will map key to (offset,value_size))
         with open(filename, "rb") as f:
-            magic, version, length = read_packed(f, ">3I")
+            magic, version, n_indexes = read_packed(f, ">3I")
             if magic != MAGIC:
                 raise Exception("File does not have expected header")
             if version > VERSION:
@@ -336,7 +357,7 @@ class Indexes:
                 )
             self.version = version
             offset_format = ">" + _offset_format(version)
-            for _ in range(length):
+            for _ in range(n_indexes):
                 key_len = read_packed(f, ">I")
                 key = f.read(key_len).decode()
                 offset = read_packed(f, offset_format)
@@ -348,17 +369,27 @@ class Indexes:
                 self.indexes[key] = None
                 self.offsets[key] = (offset, value_size)
 
-    def write(self, f):
+    def write(self, f: BinaryIO) -> None:
         keys = sorted(self.indexes.keys())
         encoded_keys = [str(key).encode() for key in keys]
+        encoded_keys_size = sum(map(len, encoded_keys))
+        # Prefer version 2 (32-bit file offsets), which is more compact and can also
+        # be read by older bx-python releases
         version = _VERSION_32_BIT_OFFSETS
         offset_format = ">" + _offset_format(version)
-        base = calcsize(">3I") + sum(len(key) + calcsize(">3I") for key in encoded_keys)
+        # File offset at which the data of the next index will be written. It starts
+        # as the total size of the file header and index table, which come first.
+        # Each index table entry has the key length, key, offset and value size.
+        entry_size_without_key = calcsize(">2I") + calcsize(offset_format)
+        base = calcsize(">3I") + len(keys) * entry_size_without_key + encoded_keys_size
         sizes = [self.indexes[key].bytes_required(version) for key in keys]
         if base + sum(sizes) > _MAX_32_BIT_OFFSET_FILE_SIZE:
+            # The file would be too large for version 2, so use version 3 (64-bit file
+            # offsets) and recalculate the sizes that depend on the offset width
             version = VERSION
             offset_format = ">" + _offset_format(version)
-            base += len(keys) * (calcsize(offset_format) - calcsize(">I"))
+            entry_size_without_key = calcsize(">2I") + calcsize(offset_format)
+            base = calcsize(">3I") + len(keys) * entry_size_without_key + encoded_keys_size
             sizes = [self.indexes[key].bytes_required(version) for key in keys]
         # Now actually write the header
         write_packed(f, ">3I", MAGIC, version, len(self.indexes))
@@ -369,9 +400,9 @@ class Indexes:
             f.write(encoded_key)
             # Write offset
             write_packed(f, offset_format, base)
-            base += size
             # Write value size
             write_packed(f, ">I", self.indexes[key].value_size)
+            base += size
         # And finally write each index in order
         for key in keys:
             self.indexes[key].write(f, version)
@@ -407,7 +438,7 @@ class Index:
         # Create empty bins
         self.bins = [[] for i in range(self.bin_count)]
 
-    def open(self, filename, offset, version):
+    def open(self, filename: str | os.PathLike[str], offset: int, version: int) -> None:
         self.filename = filename
         self.offset = offset
         # Open the file and seek to where we expect our header
@@ -461,15 +492,19 @@ class Index:
                 self.load_bin(i)
             yield from self.bins[i]
 
-    def load_bin(self, index):
-        bin = []
+    def load_bin(self, index: int) -> None:
+        """
+        Read the intervals of the bin at position `index` from the index file
+        into `self.bins`.
+        """
+        bin: list[tuple[int, int, int]] = []
         if self.bin_sizes[index] == 0:
             self.bins[index] = bin
             return
         f = open(self.filename, "rb")
         f.seek(self.bin_offsets[index])
         # One big read for happy NFS
-        item_size = self.value_size + calcsize(">2I")
+        item_size = calcsize(">2I") + self.value_size
         buffer = f.read(self.bin_sizes[index] * item_size)
         for i in range(self.bin_sizes[index]):
             start, end = unpack(">2I", buffer[i * item_size : i * item_size + 8])
@@ -478,9 +513,9 @@ class Index:
         self.bins[index] = bin
         f.close()
 
-    def write(self, f, version=_VERSION_32_BIT_OFFSETS):
+    def write(self, f: BinaryIO, version: int = _VERSION_32_BIT_OFFSETS) -> None:
         value_size = self.value_size
-        item_size = value_size + calcsize(">2I")
+        item_size = calcsize(">2I") + value_size
         # Write min/max
         write_packed(f, ">2I", self.min, self.max)
         # Write table of bin sizes and offsets
@@ -495,10 +530,18 @@ class Index:
                 write_packed(f, ">2I", start, end)
                 write_packed_uints(f, val, value_size)
 
-    def bytes_required(self, version=_VERSION_32_BIT_OFFSETS):
-        item_size = self.value_size + calcsize(">2I")
+    def bytes_required(self, version: int = _VERSION_32_BIT_OFFSETS) -> int:
+        """
+        Return the number of bytes that `write()` will write for this index when
+        using the given file format version.
+        """
+        # Each interval is stored as its start and end, followed by its value
+        item_size = calcsize(">2I") + self.value_size
+        # Minimum interval start and maximum interval end
         rval = calcsize(">2I")
+        # Table with the file offset and number of intervals of each bin
         rval += self.bin_count * calcsize(">" + _offset_format(version) + "I")
+        # Contents of each bin
         for bin in self.bins:
             rval += len(bin) * item_size
         return rval
