@@ -38,18 +38,14 @@ def binned_bitsets_from_file(
         chrom = fields[chrom_col]
         if chrom != last_chrom:
             if chrom not in bitsets:
-                if chrom in lens:
-                    size = lens[chrom]
-                else:
-                    size = MAX
-                bitsets[chrom] = BinnedBitSet(size)
+                bitsets[chrom] = BinnedBitSet(lens.get(chrom, MAX))
             last_chrom = chrom
             last_bitset = bitsets[chrom]
         start, end = int(fields[start_col]), int(fields[end_col])
         if upstream_pad:
             start = max(0, start - upstream_pad)
         if downstream_pad:
-            end = min(size, end + downstream_pad)
+            end = min(last_bitset.size, end + downstream_pad)
         if start > end:
             warn("Interval start after end!")
         last_bitset.set_range(start, end - start)
@@ -90,18 +86,14 @@ def binned_bitsets_from_bed_file(
         chrom = fields[chrom_col]
         if chrom != last_chrom:
             if chrom not in bitsets:
-                if chrom in lens:
-                    size = lens[chrom]
-                else:
-                    size = MAX
-                bitsets[chrom] = BinnedBitSet(size)
+                bitsets[chrom] = BinnedBitSet(lens.get(chrom, MAX))
             last_chrom = chrom
             last_bitset = bitsets[chrom]
         start, end = int(fields[start_col]) + offset, int(fields[end_col]) + offset
         if upstream_pad:
             start = max(0, start - upstream_pad)
         if downstream_pad:
-            end = min(size, end + downstream_pad)
+            end = min(last_bitset.size, end + downstream_pad)
         if start > end:
             warn("Interval start after end!")
         last_bitset.set_range(start, end - start)
